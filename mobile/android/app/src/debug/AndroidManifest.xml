@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    仅 debug 包合并生效：
+    阶段二测试服务使用明文 HTTP（宿主机 10.0.2.2），
+    release 包保持默认禁止明文流量；阶段三正式后端必须 HTTPS。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:usesCleartextTraffic="true" />
+</manifest>

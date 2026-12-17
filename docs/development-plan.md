@@ -2,21 +2,26 @@
 
 > 原则：按阶段推进，每阶段完成后执行构建/测试、修复自身错误、更新文档，再进入下一阶段。
 
-## 阶段一：项目基础设施与定位技术验证 ✅（待构建/模拟器测试结果回填）
+## 阶段一：项目基础设施与定位技术验证 ✅ 已完成（2026-12-17）
 
 | 任务 | 状态 |
 |---|---|
 | 检查工作区（`E:\CodeSet\FamilyGuard`，初始为空） | ✅ |
-| 初始化项目结构 + Gradle 工程（AGP 9.5.3 / Kotlin 2.4.21 / Gradle 9.9.4） | ✅ |
+| 初始化项目结构 + Gradle 工程（AGP 9.5.3 / Kotlin 内置 / Gradle 9.9.4） | ✅ |
 | 最小 Kotlin 定位 Demo（单 Activity 验证页） | ✅ |
 | Android 原生 LocationManager 实现（缓存读取 + 单次主动定位） | ✅ |
 | 定位权限申请与定位服务检查（fine/coarse + 系统开关 + Provider 可用性） | ✅ |
 | 记录精度、耗时、来源、失败原因（界面 + Logcat） | ✅ |
 | 预留 HMS / GMS 适配接口（占位实现，仅能力探测，不调用未集成 SDK） | ✅ |
-| 构建成功 + 模拟器运行测试 | ⏳ 进行中 |
+| 构建成功 + 模拟器运行测试（8 项测试全部通过） | ✅ |
 | 测试说明与运行文档（README） | ✅ |
 
-**验收标准**：见 README「阶段一验收清单」。
+**验收标准**：见 README「阶段一验收清单」（已全部勾选，实测记录见 README）。
+
+### 阶段一遗留问题
+- 未在真实华为手机上验证（缓存策略、后台限制、HMS 实际可用性）；
+- 30 秒超时熔断路径未在模拟器强制触发（代码路径存在，需弱信号环境验证）；
+- 系统环境变量 `GRADLE_USER_HOME` 含多余双引号，仅会话内修正，需用户确认系统级配置。
 
 ## 阶段二：后台任务与本地存储
 
@@ -59,3 +64,7 @@
 | 2026-12-17 | 系统环境变量 `GRADLE_USER_HOME` 值含多余双引号导致 Gradle 启动失败（会话内已修正） |
 | 2026-12-17 | SDK 仅安装 Platform 36.1，无 cmdline-tools → 保持 compileSdk 36，由 AGP 解析 |
 | 2026-12-17 | 阶段一不引入任何第三方依赖（无 appcompat），最小化构建风险 |
+| 2026-12-17 | AGP 9 内置 Kotlin：不能再应用 `org.jetbrains.kotlin.android` 插件（构建报错后按官方指引移除） |
+| 2026-12-17 | SDK Platform 36 缺失，AGP 构建时自动下载安装（licenses 已接受） |
+| 2026-12-17 | `LocationManager` 无 `ACCURACY_BALANCED`、`Location` 无 `isValid`、`getCurrentLocation` 需 Executor 参数——以编译器实际签名为准修正 |
+| 2026-12-17 | 模拟器关闭定位时 GMS 弹 `LocationOffWarningActivity` 遮挡点击，测试时需处理 |

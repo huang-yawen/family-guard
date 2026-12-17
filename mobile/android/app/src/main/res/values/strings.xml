@@ -7,6 +7,11 @@
     <string name="btn_request_permission">申请定位权限</string>
     <string name="btn_read_cache">读取缓存位置</string>
     <string name="btn_get_location">获取一次新位置</string>
+    <string name="title_phase2">阶段二 · 后台任务（WorkManager + Room）</string>
+    <string name="phase2_status_loading">后台任务状态加载中…</string>
+    <string name="btn_run_location_check">立即执行位置检查（写入 Room）</string>
+    <string name="btn_run_heartbeat">立即记录心跳（含电量）</string>
+    <string name="btn_run_upload">立即尝试批量上传</string>
     <string name="status_permission_unknown">权限状态：检测中…</string>
     <string name="status_permission_granted">权限状态：已授权</string>
     <string name="status_permission_denied">权限状态：未授权（点击上方按钮申请）</string>

@@ -8,9 +8,19 @@ import android.util.Log
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
+import com.familyguardian.app.background.BatteryMonitor
+import com.familyguardian.app.background.DeviceIdentity
+import com.familyguardian.app.background.WorkScheduler
+import com.familyguardian.app.data.GuardianDatabase
+import com.familyguardian.app.data.UploadStatus
 import com.familyguardian.app.location.CachePolicy
 import com.familyguardian.app.location.LocationProviderFactory
 import com.familyguardian.app.location.LocationResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -33,6 +43,10 @@ class MainActivity : Activity() {
     private lateinit var tvStatusProviders: TextView
     private lateinit var tvResult: TextView
     private lateinit var tvLog: TextView
+    private lateinit var tvPhase2Status: TextView
+
+    /** 界面协程作用域（纯 Activity 无 lifecycleScope，自管并在 onDestroy 取消） */
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** 单次主动定位超时：30 秒，超时即熔断，不重试 */
     private val locationTimeoutMs = 30_000L
@@ -54,17 +68,83 @@ class MainActivity : Activity() {
         tvStatusProviders = findViewById(R.id.tvStatusProviders)
         tvResult = findViewById(R.id.tvResult)
         tvLog = findViewById(R.id.tvLog)
+        tvPhase2Status = findViewById(R.id.tvPhase2Status)
 
         findViewById<Button>(R.id.btnRequestPermission).setOnClickListener { requestLocationPermissions() }
         findViewById<Button>(R.id.btnReadCache).setOnClickListener { readCachedLocation() }
         findViewById<Button>(R.id.btnGetLocation).setOnClickListener { requestOneShotLocation() }
 
+        // 阶段二：立即触发后台任务（验证用，周期任务本身由 WorkScheduler 调度）
+        findViewById<Button>(R.id.btnRunLocationCheck).setOnClickListener {
+            triggerPhase2Task("立即执行位置检查任务") { WorkScheduler.runLocationCheckNow(this) }
+        }
+        findViewById<Button>(R.id.btnRunHeartbeat).setOnClickListener {
+            triggerPhase2Task("立即记录心跳任务") { WorkScheduler.runHeartbeatNow(this) }
+        }
+        findViewById<Button>(R.id.btnRunUpload).setOnClickListener {
+            triggerPhase2Task("立即尝试批量上传（需网络）") { WorkScheduler.runUploadNow(this) }
+        }
+
         appendLog("应用启动：minSdk=24 targetSdk=36，Provider=AndroidLocationManager 基线")
+    }
+
+    override fun onDestroy() {
+        uiScope.cancel()
+        super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        refreshPhase2Status()
+    }
+
+    // ------------------------------------------------------------------
+    // 阶段二状态（电量 / 心跳 / 最后定位 / 待上传队列）
+    // ------------------------------------------------------------------
+
+    private fun refreshPhase2Status() {
+        val db = GuardianDatabase.get(this)
+        val deviceId = DeviceIdentity.getDeviceId(this)
+        uiScope.launch {
+            try {
+                val status = db.deviceStatusDao().get(deviceId)
+                val pending = db.locationDao().countByStatus(UploadStatus.PENDING)
+                val uploaded = db.locationDao().countByStatus(UploadStatus.UPLOADED)
+                val failed = db.locationDao().countByStatus(UploadStatus.FAILED)
+                val total = db.locationDao().countAll()
+                val battery = BatteryMonitor.read(this@MainActivity)
+
+                val lines = buildString {
+                    appendLine("电量：${battery.level}%${if (battery.isCharging) "（充电中）" else ""}")
+                    appendLine("最后心跳：${formatTime(status?.lastHeartbeatAt ?: 0L)}")
+                    appendLine("最后定位：${formatTime(status?.lastLocationAt ?: 0L)}")
+                    appendLine("最后上传：${formatTime(status?.lastUploadAt ?: 0L)}")
+                    appendLine(
+                        "位置队列：待上传 $pending / 已上传 $uploaded / 永久失败 $failed / 共 $total 条"
+                    )
+                    append("上传地址：${if (com.familyguardian.app.upload.UploadConfig.isConfigured()) "已配置" else "未配置"}")
+                }
+                tvPhase2Status.text = lines
+            } catch (e: Exception) {
+                tvPhase2Status.text = "后台状态读取失败：${e.message}"
+            }
+        }
+    }
+
+    private fun formatTime(ts: Long): String {
+        if (ts <= 0L) return "无"
+        return timeFormat.format(Date(ts))
+    }
+
+    /** 触发后台任务并延迟刷新状态（任务在 WorkManager 线程执行，完成后状态才会变化） */
+    private fun triggerPhase2Task(label: String, work: () -> Unit) {
+        appendLog("触发：$label")
+        work()
+        uiScope.launch {
+            kotlinx.coroutines.delay(3_000)
+            refreshPhase2Status()
+        }
     }
 
     // ------------------------------------------------------------------
@@ -101,11 +181,10 @@ class MainActivity : Activity() {
             Toast.makeText(this, "定位权限已授予", Toast.LENGTH_SHORT).show()
         } else {
             // 权限被拒绝：明确展示，不静默失败，不重复弹窗打扰用户
-            appendLog("权限申请结果：被拒绝（reason=${
-                permissions.zip(grantResults).joinToString { (p, r) ->
-                    "${p.substringAfterLast('.')}=${if (r == PackageManager.PERMISSION_GRANTED) "GRANTED" else "DENIED"}"
-                }
-            }）")
+            val deniedDetail = permissions.asList().zip(grantResults.asList()).joinToString { (p, r) ->
+                "${p.substringAfterLast('.')}=${if (r == PackageManager.PERMISSION_GRANTED) "GRANTED" else "DENIED"}"
+            }
+            appendLog("权限申请结果：被拒绝（reason=$deniedDetail）")
             Toast.makeText(this, "未授予定位权限，无法获取位置", Toast.LENGTH_LONG).show()
         }
         refreshStatus()

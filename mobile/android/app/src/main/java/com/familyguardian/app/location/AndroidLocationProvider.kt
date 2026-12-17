@@ -4,7 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
-import android.location.Criteria
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -86,6 +85,11 @@ class AndroidLocationProvider(context: Context) : LocationProvider {
             callback(fail(FailureReason.PERMISSION_DENIED, "定位权限未授予", start))
             return
         }
+        // 定位服务关闭时明确报告，避免与「无缓存」混淆
+        if (!isLocationEnabled()) {
+            callback(fail(FailureReason.LOCATION_DISABLED, "系统定位服务已关闭", start))
+            return
+        }
 
         val manager = lm()
         val candidates = mutableListOf<Location>()
@@ -93,7 +97,7 @@ class AndroidLocationProvider(context: Context) : LocationProvider {
             try {
                 @Suppress("MissingPermission")
                 val loc = manager.getLastKnownLocation(provider)
-                if (loc != null && loc.isValid) candidates.add(loc)
+                if (loc != null) candidates.add(loc)
             } catch (_: SecurityException) {
                 // 单个通道权限异常时跳过，不影响其他通道
             } catch (_: Exception) {
@@ -130,19 +134,23 @@ class AndroidLocationProvider(context: Context) : LocationProvider {
         val manager = lm()
         val delivered = AtomicBoolean(false)
 
-        // 均衡精度：优先让系统选择功耗较低的通道，禁止默认 GPS 高精度
-        val criteria = Criteria().apply {
-            accuracy = Criteria.ACCURACY_BALANCED
-            isCostAllowed = true
-            isAltitudeRequired = false
-            isBearingRequired = false
-            isSpeedRequired = false
-        }
-
-        val providerNames: List<String> = manager.getProviders(criteria, true).ifEmpty {
-            // 某些 ROM 均衡精度下无匹配通道，回退到全部已启用通道
-            manager.allProviders.filter { isProviderEnabledSafe(manager, it) }
-        }
+        // 均衡精度候选顺序（低功耗优先）：
+        // 1) fused / network 等低功耗通道优先；
+        // 2) 其他已启用通道次之；
+        // 3) GPS 仅作最后回退（单次请求，非常驻）；
+        // 注：LocationManager.Criteria 没有 "BALANCED" 档位（那是 Fused Location 的概念），
+        // 因此这里不使用 Criteria，改为显式排序，行为更可预期。
+        // fused 通道名从 API 31 起有常量 LocationManager.FUSED_PROVIDER，
+        // 为兼容 minSdk 24 使用字面量（部分 ROM 更早即提供 "fused"）
+        val preferredFirst = listOf("fused", LocationManager.NETWORK_PROVIDER)
+        val excluded = setOf(LocationManager.PASSIVE_PROVIDER) // passive 不会主动产生单次定位
+        val enabled: List<String> = manager.allProviders.filter { isProviderEnabledSafe(manager, it) }
+        val providerNames: List<String> = buildList {
+            addAll(preferredFirst.filter { it in enabled })
+            addAll(enabled.filter { it !in preferredFirst && it !in excluded && it != LocationManager.GPS_PROVIDER })
+            // GPS 最后回退
+            if (LocationManager.GPS_PROVIDER in enabled) add(LocationManager.GPS_PROVIDER)
+        }.distinct()
         if (providerNames.isEmpty()) {
             callback(fail(FailureReason.PROVIDER_UNAVAILABLE, "无已启用的定位通道", start))
             return
@@ -206,8 +214,9 @@ class AndroidLocationProvider(context: Context) : LocationProvider {
 
             for (name in providerNames) {
                 try {
-                    manager.getCurrentLocation(name, cancellation) { loc: Location? ->
-                        if (loc != null && loc.isValid) {
+                    // API 30+ 签名需要 Executor；使用主线程 Executor 保证回调在主线程
+                    manager.getCurrentLocation(name, cancellation, appContext.mainExecutor) { loc: Location? ->
+                        if (loc != null) {
                             cancellation.cancel()
                             finishWithLocation(loc)
                         } else {
