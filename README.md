@@ -4,7 +4,7 @@
 
 **核心设计目标：低功耗、低发热、低资源占用、稳定运行。** 不追求实时追踪，允许位置更新延迟。
 
-> 当前进度：**阶段一（项目基础设施与定位技术验证）进行中**。
+> 当前进度：**阶段二（后台任务与本地存储）已完成（2026-12-17 模拟器测试通过）**，下一阶段：阶段三后端服务。
 
 ---
 
@@ -15,19 +15,39 @@ family-guardian/
 ├── mobile/                  # 手机端（阶段一先建 Android 原生工程；阶段四接入 React Native）
 │   └── android/             # Android Gradle 工程
 │       ├── app/src/main/java/com/familyguardian/app/
-│       │   ├── MainActivity.kt              # 阶段一验证页
-│       │   └── location/                    # 定位适配层（可替换 Provider 架构）
-│       │       ├── LocationProvider.kt      # 统一接口 + 缓存新鲜度策略
-│       │       ├── LocationResult.kt        # 统一结果/错误模型
-│       │       ├── LocationProviderFactory.kt  # 工厂 + 降级选择
-│       │       ├── AndroidLocationProvider.kt  # 原生 LocationManager（阶段一基线）
-│       │       ├── HmsLocationProvider.kt      # HMS 占位（仅能力探测，未集成 SDK）
-│       │       └── GoogleLocationProvider.kt   # GMS 占位（仅能力探测，未集成 SDK）
+│       │   ├── MainActivity.kt              # UI（阶段一验证 + 阶段二状态/触发）
+│       │   ├── location/                    # 定位适配层（可替换 Provider 架构）
+│       │   │   ├── LocationProvider.kt      # 统一接口 + 缓存新鲜度策略
+│       │   │   ├── LocationResult.kt        # 统一结果/错误模型
+│       │   │   ├── LocationProviderFactory.kt  # 工厂 + 降级选择
+│       │   │   ├── AndroidLocationProvider.kt  # 原生 LocationManager（阶段一基线）
+│       │   │   ├── HmsLocationProvider.kt      # HMS 占位（仅能力探测，未集成 SDK）
+│       │   │   └── GoogleLocationProvider.kt   # GMS 占位（仅能力探测，未集成 SDK）
+│       │   ├── background/                  # 阶段二：WorkManager 后台任务
+│       │   │   ├── WorkScheduler.kt         # 统一调度（唯一任务/网络约束/指数退避）
+│       │   │   ├── LocationCheckWorker.kt   # 周期位置检查（缓存优先，单次定位 30s 熔断）
+│       │   │   ├── UploadWorker.kt          # 待上传队列批量上传
+│       │   │   ├── HeartbeatWorker.kt       # 心跳（电量/充电状态）
+│       │   │   ├── BatteryMonitor.kt        # 电量监测
+│       │   │   ├── TaskLogger.kt            # 后台任务日志（写 Room）
+│       │   │   ├── DeviceIdentity.kt        # 设备标识（本地生成，无硬编码密钥）
+│       │   │   └── BootReceiver.kt          # 开机重新调度任务
+│       │   ├── data/                        # 阶段二：Room 数据库
+│       │   │   ├── GuardianDatabase.kt      # DB 定义（location_records / device_status / task_logs）
+│       │   │   ├── LocationDao.kt           # 含 insertIfNewer 原子去重插入
+│       │   │   └── entities/ + dao/         # 实体与 DAO
+│       │   └── upload/                      # 阶段二：上传客户端
+│       │       ├── HttpLocationUploader.kt  # 批量上传（event_id 幂等）
+│       │       ├── UploadConfig.kt          # URL 配置（debug 才有测试地址）
+│       │       └── LocationUploader.kt      # 接口抽象
 │       └── ...                             # Gradle 构建文件
 ├── server/                  # 后端（阶段三）
+├── tools/
+│   └── test_upload_server.py  # 阶段二测试用上传服务（仅测试，非生产后端）
 ├── docs/                    # 项目文档
 │   ├── architecture.md      # 架构说明
-│   └── development-plan.md  # 分阶段开发计划与验收标准
+│   ├── development-plan.md  # 分阶段开发计划与验收标准
+│   └── screenshots/         # 阶段一/二界面截图
 └── README.md
 ```
 
@@ -128,6 +148,57 @@ cd E:\CodeSet\FamilyGuard\mobile\android
 
 ---
 
+## 阶段二：后台任务与本地存储 ✅ 已完成（2026-12-17 模拟器实测）
+
+### 依赖与版本
+
+| 组件 | 版本 |
+|---|---|
+| WorkManager | 2.12.0 |
+| Room（runtime/ktx） | 2.8.5 |
+| KSP | 2.3.16 |
+| Kotlin | 内置（AGP 9.5.3） |
+
+构建：`.\gradlew.bat assembleDebug` → **BUILD SUCCESSFUL**，已安装至模拟器并运行。
+
+### 功能清单
+
+1. **周期位置检查**（约 30 分钟，WorkManager 周期任务，明确非精确定时）：
+   缓存新鲜（15 分钟内且精度 ≤500m）→ 零功耗复用；过期 → 单次主动定位（30s 熔断、不重试）；
+2. **Room 本地存储**：`location_records` / `device_status` / `task_logs`，`insertIfNewer` 原子 SQL 去重；
+3. **上传队列**：仅 `PENDING` 记录批量上传，`event_id` 幂等；网络约束 + 30s 起指数退避，无无限重试；
+4. **心跳与电量**：电量、充电状态、设备标识（本地生成 UUID，无硬编码密钥）；
+5. **任务日志**：每个任务 start/success/failed 写 Room，可事后取证；
+6. **开机重调度**（BootReceiver）、进程被杀后任务持久（JobScheduler 层面）；
+7. **并发防护**：进程级 `Mutex`（tryLock 失败即跳过本轮），避免重复定位/重复上传。
+
+### 测试结果（模拟器 android-37.0 / API 37，全部通过）
+
+| # | 测试 | 结果与证据 |
+|---|---|---|
+| A | 心跳 + 电量监测 | ✅ `heartbeat success 电量=100% 充电中=false` |
+| B | 网络 VALIDATED 时位置检查 | ✅ 周期任务按 ~30min 执行，写入 Room |
+| C | 批量上传成功 | ✅ 服务端收到 `event_ids=[...]`，记录标记 UPLOADED |
+| D | 服务端不可达 | ✅ `SocketTimeoutException 10000ms` → Retryable + 指数退避 41s→70s→130s |
+| E | 飞行模式排队 → 网络恢复自动补传 | ✅ 断网期间记录保持 PENDING，恢复后自动上传 |
+| F | **锁屏期间执行任务** | ✅ 11:37:25 点击上传 → `[upload] start` 11:37:26 → SLEEP → `mWakefulness=Asleep` 于 11:37:30/36/37 三次确认 → 11:37:36.363 `failed: SocketTimeout…10000ms` 任务完成全程锁屏 |
+| G | **进程被杀 + 数据完整性** | ✅ 11:47:23 `am kill` 后 `pidof` 为空；kill 前后 JobScheduler 作业一致（52 Heartbeat / 54 Upload / 60 LocationCheck / 61 Upload）；11:48 重启后新 pid 10387，DB 记录与 task_logs 无丢失 |
+| H | 周期任务 + 重试链取证 | ✅ task_logs 完整记录 57→62 连续退避失败，服务端重启后 63 号 `upload success 上传成功 5 条，剩余待上传 0 条`（11:54:05） |
+| I | 并发竞态修复复验 | ✅ Mutex + insertIfNewer 后重复执行不再产生重复行 |
+
+- UI 截图：`docs/screenshots/phase2-ui.png`
+- 测试上传服务：`tools/test_upload_server.py`（仅测试用途，端口 8080；正式后端见阶段三）
+
+### 阶段二遗留问题（诚实声明）
+
+- **未在真实华为手机上验证**：EMUI/HarmonyOS 后台限制、进程回收策略、HMS Location Kit 实际可用性；
+- 周期任务实际间隔受系统 Doze/配额影响（实测出现过延迟执行），UI 文案已明确「非精确定时」；
+- 模拟器存在 qemu 时钟漂移（`recorded_at` 与真实墙钟偏差），属环境问题，代码时间戳取自 `System.currentTimeMillis()` 正常；
+- 模拟器网络 VALIDATED 约 1 分钟周期性抖动，上传任务会短暂推迟（约束满足后自动执行），真机待观察；
+- 上传接口 URL 仅 debug 构建指向 `http://10.0.2.2:8080`，release 构建为空字符串（由阶段三配置）。
+
+---
+
 ## 待真机验证事项（模拟器无法替代）
 
 1. **真实 GPS 精度与首次定位耗时**（模拟器位置为注入的虚拟坐标）；
@@ -141,9 +212,6 @@ cd E:\CodeSet\FamilyGuard\mobile\android
 
 ## 尚未实现（按计划推进）
 
-- 后台任务（WorkManager）、本地数据库（Room）、位置上传 —— **阶段二**
-- Node.js 后端、MySQL、认证与权限 —— **阶段三**
+- Node.js 后端、MySQL、认证与权限 —— **阶段三（下一阶段）**
 - React Native 界面、地图 —— **阶段四**
 - HMS/GMS SDK 真实集成、推送、电子围栏、功耗测试 —— **阶段五**
-#   f a m i l y - g u a r d  
- 
