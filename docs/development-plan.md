@@ -41,13 +41,23 @@
 - 模拟器 qemu 时钟漂移导致 `recorded_at` 与墙钟偏差（环境故障，非代码问题）；
 - 上传 URL 仅 debug 构建指向测试地址，release 为空——阶段三由后端配置补齐。
 
-## 阶段三：后端服务
+## 阶段三：后端服务 ✅ 已完成（2026-12-17）
 
-- Node.js + Express + TypeScript + MySQL + JWT；
-- 用户认证、家庭与成员管理（管理员/普通/只读三种角色，服务端校验）；
-- 设备绑定、位置批量上传与分页查询、设备状态、告警；
-- 幂等批次 ID 防重复；统一响应结构与错误处理；
-- 输出 `docs/api.md`、`docs/database.md`。
+| 任务 | 状态 |
+|---|---|
+| Node.js + Express + TypeScript + MySQL + JWT | ✅ Express 5.1 / TS 5.9 strict / MySQL 9.4 |
+| 用户认证、家庭与成员管理（管理员/普通/只读三种角色，服务端校验） | ✅ 角色矩阵测试通过（viewer 一切写操作 403） |
+| 设备绑定、位置批量上传与分页查询、设备状态、告警 | ✅ 游标分页 + 心跳历史 + 告警查询 |
+| 幂等批次 ID 防重复 | ✅ batchId 主键 + eventId 唯一索引双层幂等，测试验证 |
+| 统一响应结构与错误处理 | ✅ {code,message,data} + 全局错误处理器 |
+| 输出 `docs/api.md`、`docs/database.md` | ✅ |
+
+**验收标准**：`node tests/api.test.mjs` → **39 项全部通过**；`npm run typecheck`/`build` 通过；生产 `node dist/index.js` 可启动。
+
+### 阶段三遗留问题
+- 未做压力/并发测试与慢查询优化；
+- 告警仅存储+查询，生成规则在阶段五；HTTPS/限流/refresh token 未做（开发环境）；
+- Android 端仍指向阶段二测试服务，真实接入在阶段四统一切换。
 
 ## 阶段四：React Native App
 
@@ -84,3 +94,8 @@
 | 2026-12-17 | PowerShell `$PID` 是内置只读变量，检测进程勿用 `$pid/$PID` 命名 |
 | 2026-12-17 | 模拟器 qemu 时钟漂移：`recorded_at` 与墙钟存在偏差，测试时间以设备 `date` 为准 |
 | 2026-12-17 | 测试用上传服务 `tools/test_upload_server.py` 仅限测试，生产后端为阶段三 Node.js |
+| 2026-12-17 | 后端技术选型：Express 5.1 + TS 5.9 strict + mysql2 连接池 + bcryptjs；依赖走 npmmirror |
+| 2026-12-17 | MySQL 本机 root 密码已存在（MySQL94 服务）；应用专用账号 `family_guardian` 仅授本库权限 |
+| 2026-12-17 | dotenv 需按模块路径显式加载 `.env`（tsx watch 子进程 cwd 不可靠）；密钥全走环境变量 |
+| 2026-12-17 | 幂等双层设计：upload_batches.batch_id 主键整批去重 + location_records.event_id 唯一索引单条去重 |
+| 2026-12-17 | 路由器级 `use(requireAuth)` 会把未知路由也拦成 401 → 改为逐路由鉴权，404 才能正确透出 |

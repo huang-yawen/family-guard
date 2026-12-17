@@ -4,7 +4,7 @@
 
 **核心设计目标：低功耗、低发热、低资源占用、稳定运行。** 不追求实时追踪，允许位置更新延迟。
 
-> 当前进度：**阶段二（后台任务与本地存储）已完成（2026-12-17 模拟器测试通过）**，下一阶段：阶段三后端服务。
+> 当前进度：**阶段三（后端服务）已完成（2026-12-17，39 项 API 集成测试通过）**，下一阶段：阶段四 React Native App。
 
 ---
 
@@ -41,12 +41,24 @@ family-guardian/
 │       │       ├── UploadConfig.kt          # URL 配置（debug 才有测试地址）
 │       │       └── LocationUploader.kt      # 接口抽象
 │       └── ...                             # Gradle 构建文件
-├── server/                  # 后端（阶段三）
+├── server/                  # 后端（阶段三）：Express + TypeScript + MySQL + JWT
+│   ├── src/
+│   │   ├── index.ts         # 入口（路由挂载、统一错误处理、fail-fast 启动）
+│   │   ├── config.ts        # 环境变量集中管理（零硬编码密钥）
+│   │   ├── db.ts            # mysql2 连接池（全参数化查询）
+│   │   ├── http.ts          # 统一响应 {code,message,data} + HttpError
+│   │   ├── middleware/auth.ts  # JWT 鉴权 + 家庭角色守卫（服务端强制）
+│   │   └── routes/          # auth / families / devices / locations
+│   ├── tests/api.test.mjs   # 39 项集成测试
+│   ├── sql/schema.sql       # 建表脚本（8 张表）
+│   └── .env.example         # 环境变量模板（.env 不入库）
 ├── tools/
 │   └── test_upload_server.py  # 阶段二测试用上传服务（仅测试，非生产后端）
 ├── docs/                    # 项目文档
 │   ├── architecture.md      # 架构说明
 │   ├── development-plan.md  # 分阶段开发计划与验收标准
+│   ├── api.md               # 后端 API 文档（阶段三）
+│   ├── database.md          # 数据库设计文档（阶段三）
 │   └── screenshots/         # 阶段一/二界面截图
 └── README.md
 ```
@@ -199,6 +211,49 @@ cd E:\CodeSet\FamilyGuard\mobile\android
 
 ---
 
+## 阶段三：后端服务 ✅ 已完成（2026-12-17）
+
+### 技术栈与结构
+
+Node.js **v25.9** + Express **5.1** + TypeScript **5.9**（strict）+ MySQL **9.4** + JWT（jsonwebtoken）+ bcryptjs + mysql2 连接池。
+
+```
+server/
+├── src/index.ts · config.ts · db.ts · http.ts
+├── src/middleware/auth.ts     # JWT 鉴权 + 家庭角色守卫（admin/member/viewer 服务端强制）
+├── src/routes/                # auth · families · devices · locations
+├── tests/api.test.mjs         # 39 项集成测试
+└── sql/schema.sql             # 8 张表
+```
+
+### 功能清单
+
+1. **用户认证**：注册/登录（bcrypt 存哈希）、JWT（7 天）、`/auth/me`；
+2. **家庭与三角色**：创建家庭（创建者=admin）、成员管理（仅 admin）、**只读 viewer 一切写操作服务端 403**；
+3. **设备绑定**：deviceId 幂等绑定、跨家庭冲突 409；
+4. **位置批量上传**：**双层幂等**（batchId 整批去重 + eventId 唯一索引单条去重）；
+5. **位置游标分页**：`before`/`limit`，按 recorded_at 倒序；
+6. **设备状态心跳**：电量/充电上报与历史查询；设备列表含最新状态；
+7. **告警**：落库 + 按家庭查询（生成策略阶段五实现）；
+8. **统一响应结构与全局错误处理**，全 SQL 参数化，密钥全在 `.env`（gitignore）。
+
+### 测试结果（`node tests/api.test.mjs`）
+
+**39 项全部通过**，覆盖：注册/登录/伪令牌 401、角色矩阵（viewer/member/非成员的 403）、设备绑定冲突、
+**batchId 幂等 → duplicated、eventId 幂等 → inserted=0**、分页翻页无重叠、状态上报越界 400、
+未知路由 404 统一结构、坏 JSON 400。
+
+- `npm run typecheck` ✅、`npm run build` ✅、生产 `node dist/index.js` 启动 + health ✅
+- 文档：`docs/api.md`、`docs/database.md`
+
+### 阶段三遗留问题
+- 未做压力/并发测试与慢查询优化（数据量小时无感）；
+- 告警仅提供存储与查询，**生成规则（低电量/失联/围栏）在阶段五**；
+- HTTPS、限流、refresh token 未实现（开发环境明文 HTTP + 单 token）；
+- Android 端仍指向测试服务 `tools/test_upload_server.py`，**真实接入（改 URL + 登录取 token）在阶段四 RN 接入时统一切换**。
+
+---
+
 ## 待真机验证事项（模拟器无法替代）
 
 1. **真实 GPS 精度与首次定位耗时**（模拟器位置为注入的虚拟坐标）；
@@ -212,6 +267,5 @@ cd E:\CodeSet\FamilyGuard\mobile\android
 
 ## 尚未实现（按计划推进）
 
-- Node.js 后端、MySQL、认证与权限 —— **阶段三（下一阶段）**
-- React Native 界面、地图 —— **阶段四**
+- React Native 界面、地图 —— **阶段四（下一阶段）**
 - HMS/GMS SDK 真实集成、推送、电子围栏、功耗测试 —— **阶段五**
