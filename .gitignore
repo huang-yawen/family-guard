@@ -1,0 +1,21 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Android
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Node（后续阶段使用）
+node_modules/
+dist/
+npm-debug.log*
+
+# 系统
+.DS_Store
+Thumbs.db

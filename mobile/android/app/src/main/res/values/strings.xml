@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Family Guardian 定位验证</string>
+    <string name="title_status">运行状态</string>
+    <string name="title_result">定位结果</string>
+    <string name="title_log">过程日志</string>
+    <string name="btn_request_permission">申请定位权限</string>
+    <string name="btn_read_cache">读取缓存位置</string>
+    <string name="btn_get_location">获取一次新位置</string>
+    <string name="status_permission_unknown">权限状态：检测中…</string>
+    <string name="status_permission_granted">权限状态：已授权</string>
+    <string name="status_permission_denied">权限状态：未授权（点击上方按钮申请）</string>
+    <string name="status_location_on">定位服务：已开启</string>
+    <string name="status_location_off">定位服务：已关闭（请在系统设置中开启）</string>
+    <string name="result_empty">尚未获取定位，点击上方按钮开始。</string>
+    <string name="label_longitude">经度</string>
+    <string name="label_latitude">纬度</string>
+    <string name="label_accuracy">精度</string>
+    <string name="label_recorded_at">定位时间</string>
+    <string name="label_age">位置年龄</string>
+    <string name="label_provider">定位来源</string>
+    <string name="label_cached">是否缓存</string>
+    <string name="label_elapsed">耗时</string>
+    <string name="label_failure">失败原因</string>
+</resources>
