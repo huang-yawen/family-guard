@@ -7,6 +7,7 @@ import { HttpError, fail } from './http';
 import { authRouter } from './routes/auth';
 import { devicesRouter } from './routes/devices';
 import { familiesRouter } from './routes/families';
+import { geofencesRouter } from './routes/geofences';
 import { locationsRouter } from './routes/locations';
 
 const app = express();
@@ -23,6 +24,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/families', familiesRouter);
 app.use('/api', devicesRouter); // /api/families/:id/devices 与 /api/devices/:id/...
 app.use('/api', locationsRouter); // /api/locations/batch 与 /api/families/:id/alerts
+app.use('/api', geofencesRouter); // /api/families/:id/geofences CRUD
 
 // 404
 app.use((req, res) => {

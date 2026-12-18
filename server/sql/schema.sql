@@ -89,12 +89,37 @@ CREATE TABLE IF NOT EXISTS device_status (
   CONSTRAINT fk_status_device FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 电子围栏（阶段五）：圆心 + 半径，服务端在位置上传后评估入围/出围
+CREATE TABLE IF NOT EXISTS geofences (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  family_id   BIGINT UNSIGNED NOT NULL,
+  name        VARCHAR(64) NOT NULL,
+  center_lat  DOUBLE NOT NULL,
+  center_lng  DOUBLE NOT NULL,
+  radius_m    DOUBLE NOT NULL,                   -- 半径（米）
+  created_by  BIGINT UNSIGNED NOT NULL,          -- 创建操作人
+  created_at  BIGINT NOT NULL,
+  KEY idx_geofences_family (family_id),
+  CONSTRAINT fk_geofences_family FOREIGN KEY (family_id) REFERENCES families(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 围栏状态（每 设备×围栏 一行）：记录当前是否在内，仅状态翻转时产生告警（幂等核心）
+CREATE TABLE IF NOT EXISTS geofence_state (
+  geofence_id BIGINT UNSIGNED NOT NULL,
+  device_id   BIGINT UNSIGNED NOT NULL,
+  inside      TINYINT(1) NOT NULL,
+  updated_at  BIGINT NOT NULL,
+  PRIMARY KEY (geofence_id, device_id),
+  CONSTRAINT fk_gs_fence  FOREIGN KEY (geofence_id) REFERENCES geofences(id) ON DELETE CASCADE,
+  CONSTRAINT fk_gs_device FOREIGN KEY (device_id)   REFERENCES devices(id)   ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- 告警（阶段三先落库 + 查询接口，生成策略在阶段五完善）
 CREATE TABLE IF NOT EXISTS alerts (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   family_id   BIGINT UNSIGNED NOT NULL,
   device_id   BIGINT UNSIGNED NOT NULL,
-  type        VARCHAR(32) NOT NULL,              -- low_battery / offline / geofence ...
+  type        VARCHAR(32) NOT NULL,              -- low_battery / offline / geofence_enter / geofence_exit
   message     VARCHAR(255) NOT NULL DEFAULT '',
   created_at  BIGINT NOT NULL,
   resolved_at BIGINT NULL,

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { evaluateDeviceAlerts } from '../alerts';
 import { nowMs, pool } from '../db';
+import { evaluateGeofences } from '../geofences';
 import { HttpError, h, ok } from '../http';
 import { requireAuth } from '../middleware/auth';
 
@@ -99,6 +100,15 @@ locationsRouter.post(
     evaluateDeviceAlerts(device.id).catch((e) =>
       console.error('[alerts] after upload failed:', e instanceof Error ? e.message : e),
     );
+    // 电子围栏：用本批最新采集的一条坐标评估（入围/出围事件）；失败同样不影响上传
+    const latest = (records as IncomingRecord[])
+      .slice()
+      .sort((a, b) => (Number(b.recordedAt) || 0) - (Number(a.recordedAt) || 0))[0];
+    if (latest && typeof latest.latitude === 'number' && typeof latest.longitude === 'number') {
+      evaluateGeofences(device.id, latest.latitude, latest.longitude).catch((e) =>
+        console.error('[geofence] after upload failed:', e instanceof Error ? e.message : e),
+      );
+    }
     ok(res, { duplicated: false, inserted, received: records.length }, 201);
   }),
 );
