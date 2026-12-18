@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { evaluateDeviceAlerts } from '../alerts';
 import { nowMs, pool } from '../db';
 import { HttpError, h, ok } from '../http';
 import { requireAuth, requireFamilyRole } from '../middleware/auth';
@@ -79,6 +80,10 @@ devicesRouter.post(
       ],
     );
     await pool.query('UPDATE devices SET last_seen_at = ? WHERE id = ?', [nowMs(), device.id]);
+    // 心跳后评估告警（低电量即时开/关）；失败不影响心跳本身
+    evaluateDeviceAlerts(device.id).catch((e) =>
+      console.error('[alerts] after status failed:', e instanceof Error ? e.message : e),
+    );
     ok(res, null, 201);
   }),
 );

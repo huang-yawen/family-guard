@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { evaluateDeviceAlerts } from '../alerts';
 import { nowMs, pool } from '../db';
 import { HttpError, h, ok } from '../http';
 import { requireAuth } from '../middleware/auth';
@@ -94,6 +95,10 @@ locationsRouter.post(
     } finally {
       conn.release();
     }
+    // 上报成功后评估告警（失联恢复即关闭）；失败不影响上传结果
+    evaluateDeviceAlerts(device.id).catch((e) =>
+      console.error('[alerts] after upload failed:', e instanceof Error ? e.message : e),
+    );
     ok(res, { duplicated: false, inserted, received: records.length }, 201);
   }),
 );

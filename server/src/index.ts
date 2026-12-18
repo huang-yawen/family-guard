@@ -1,5 +1,6 @@
 import cors from 'cors';
 import express from 'express';
+import { sweepAlerts } from './alerts';
 import { config } from './config';
 import { pool } from './db';
 import { HttpError, fail } from './http';
@@ -55,6 +56,16 @@ async function main(): Promise<void> {
   app.listen(config.port, () => {
     console.log(`family-guardian server listening on :${config.port}`);
   });
+
+  // 告警周期扫描：覆盖「设备彻底静默」的失联场景（单轮异常不中断下一轮）
+  const sweepEveryMs = Number(process.env.ALERT_SWEEP_MIN ?? 5) * 60_000;
+  setInterval(() => {
+    sweepAlerts()
+      .then((n) => {
+        if (n > 0) console.log(`[alerts] sweep evaluated ${n} device(s)`);
+      })
+      .catch((e) => console.error('[alerts] sweep failed:', e instanceof Error ? e.message : e));
+  }, sweepEveryMs);
 }
 
 main().catch((e) => {
