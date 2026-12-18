@@ -59,19 +59,35 @@
 - 告警仅存储+查询，生成规则在阶段五；HTTPS/限流/refresh token 未做（开发环境）；
 - Android 端仍指向阶段二测试服务，真实接入在阶段四统一切换。
 
-## 阶段四：React Native App
+## 阶段四：React Native App ✅ 已完成（2026-12-18）
 
-- RN + TypeScript 初始化，接入现有 Kotlin 定位模块；
-- 登录注册、家庭管理、守护模式、查看模式；
-- 高德地图展示最新/历史位置（GCJ-02 坐标系验证）；
-- 设备状态、告警展示。
+| 任务 | 状态 |
+|---|---|
+| RN 0.89.1 + TypeScript 初始化（模板 Gradle 9.4.1 / AGP 9 / Kotlin 2.3.21 / compileSdk 37 / Hermes / newArch） | ✅ `assembleDebug` BUILD SUCCESSFUL（9m20s，93 tasks） |
+| 接入现有 Kotlin 定位模块（复用阶段一定位适配层 + 缓存策略） | ✅ `location/` 6 文件复制改包名 `com.familyguardmobile.location` |
+| 登录注册、家庭管理（三角色）、守护模式、查看模式 | ✅ 模拟器端到端跑通（注册→建家庭→绑定→定位→上传→查看） |
+| 原生桥接（设备标识/定位/电量/键值存储/守护调度） | ✅ `GuardianNativeModule`（经典 NativeModule，RN 0.89 bridgeless 实测可用） |
+| 周期守护（WorkManager，无 Room 轻量 Worker） | ✅ 调度成功 + GuardWorker 实跑一轮（定位→上传→状态上报） |
+| 高德地图展示 | ⏸ **占位组件**——API Key 未申请，按规则不伪造 Key（见遗留问题） |
+| 设备状态、告警展示 | ✅ 状态/历史/告警 UI 已接后端（告警生成规则在阶段五） |
 
-## 阶段五：完善与优化
+**验收标准**：`npx tsc --noEmit` 通过；`assembleDebug` 构建成功；模拟器实测——注册登录、创建家庭、绑定设备、缓存优先定位（首次"主动定位"、15 分钟内再次"缓存"）、上传入库（`event_id` 幂等、`recorded_at`/`received_at` 分离）、查看模式回显 9 条历史、守护任务"1 个已调度 · 上次 位置上传成功"。
+
+### 阶段四遗留问题
+- **高德地图 Key 未申请**：MapPlaceholder 诚实占位，接入时申请 Key → 引入地图 SDK → WGS-84→GCJ-02 纠偏（纠偏算法届时实现并单测）；
+- 未在真实华为手机上验证（EMUI 后台限制、HMS Location Kit 实际能力）；
+- 后台定位权限（`ACCESS_BACKGROUND_LOCATION`）未声明——与阶段一/二一致，仅前台定位，真机需按产品决策补齐；
+- RN 工程 debug APK 达 985MB（含全 ABI + 符号），发布前需按 ABI 拆分与混淆；
+- RN 端守护 Worker 无 Room 阶段队列（**有意为之的偏差**，避免 RN 工程引入 KSP/Schema）：单轮失败只记录状态，靠下一周期（约 30 分钟）自然重试，仍无无限快速重试；文档已在 `GuardWorker.kt` 注释中说明；
+- `am force-stop`/`pm clear` 在模拟器卡死的环境问题依旧，测试用 `am kill`。
+
+## 阶段五：完善与优化（进行中）
 
 - 低电量提醒、长时间失联提醒、电子围栏、位置变化过滤；
 - HMS/GMS 真实集成与多厂商兼容；HMS Push / FCM 推送；
 - 72 小时功耗实测（5000mAh 额外耗电 ≤2% 工程目标，必须实测，不得宣称）；
-- 安全与隐私检查。
+- 安全与隐私检查；
+- 高德地图真实接入（Key 申请后）与坐标系纠偏验证。
 
 ---
 
@@ -99,3 +115,14 @@
 | 2026-12-17 | dotenv 需按模块路径显式加载 `.env`（tsx watch 子进程 cwd 不可靠）；密钥全走环境变量 |
 | 2026-12-17 | 幂等双层设计：upload_batches.batch_id 主键整批去重 + location_records.event_id 唯一索引单条去重 |
 | 2026-12-17 | 路由器级 `use(requireAuth)` 会把未知路由也拦成 401 → 改为逐路由鉴权，404 才能正确透出 |
+| 2026-12-18 | RN 0.89.1 模板自带独立 `.git`（Initial commit 无 remote）→ 删除并入主仓库，否则整个 RN 工程不入库 |
+| 2026-12-18 | RN gradle-plugin 是 included build（`jvmToolchain(17)`），读不到项目 gradle.properties → JDK 17 本地路径写入 `GRADLE_USER_HOME/gradle.properties`，并 `auto-download=false` 避免 Adoptium/GitHub 下载卡死 |
+| 2026-12-18 | 从清华 Adoptium 镜像下载 Temurin JDK 17.0.21.1（182MB）解压到 `D:\devcache\jdk-17.0.21.1+2` |
+| 2026-12-18 | 全局 `GRADLE_USER_HOME/init.d/mirror.gradle` 预置阿里云 google/central/public/gradle-plugin 镜像（included build 也生效）；Maven Central 直连 Cloudflare 慢速是卡顿根因 |
+| 2026-12-18 | AGP 构建时自动下载 NDK 28.2.13676358（2.1GB）+ CMake 3.22.1 + SDK Platform 37.0（licenses 已接受） |
+| 2026-12-18 | RN 0.89 经典 NativeModule（`ReactContextBaseJavaModule`）在 bridgeless 下实测可用，无需迁移 TurboModule/codegen |
+| 2026-12-18 | RN 端守护 Worker **有意不用 Room**（避免 RN 工程引入 KSP/Schema）：失败只记录状态，靠下一周期自然重试，已在 `GuardWorker.kt` 注释与文档中说明偏差 |
+| 2026-12-18 | RN 端不引入 react-navigation/AsyncStorage：手写极简栈导航 + token 走自建原生模块 SharedPreferences（减少原生依赖与构建风险） |
+| 2026-12-18 | 高德地图 API Key 未申请 → `MapPlaceholder` 诚实占位，不伪造 Key；接入时补 WGS-84→GCJ-02 纠偏并单测 |
+| 2026-12-18 | MySQL 服务重启后 caching_sha2 快速路径失效，非 TLS 连接需 RSA 公钥 → `allowPublicKeyRetrieval: true`（仅本地开发，生产应改 TLS，已注释说明） |
+| 2026-12-18 | 模拟器 `pm grant` 可直接授予定位权限（跳过系统弹窗被 SystemUI ANR 遮挡的问题） |

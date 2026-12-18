@@ -4,7 +4,7 @@
 
 **核心设计目标：低功耗、低发热、低资源占用、稳定运行。** 不追求实时追踪，允许位置更新延迟。
 
-> 当前进度：**阶段三（后端服务）已完成（2026-12-17，39 项 API 集成测试通过）**，下一阶段：阶段四 React Native App。
+> 当前进度：**阶段四（React Native App）已完成（2026-12-18，模拟器端到端跑通 + 构建成功）**，下一阶段：阶段五 完善与优化。
 
 ---
 
@@ -12,8 +12,8 @@
 
 ```
 family-guardian/
-├── mobile/                  # 手机端（阶段一先建 Android 原生工程；阶段四接入 React Native）
-│   └── android/             # Android Gradle 工程
+├── mobile/                  # 手机端（阶段一/二 原生工程 + 阶段四 React Native）
+│   ├── android/             # Android Gradle 工程（阶段一/二）
 │       ├── app/src/main/java/com/familyguardian/app/
 │       │   ├── MainActivity.kt              # UI（阶段一验证 + 阶段二状态/触发）
 │       │   ├── location/                    # 定位适配层（可替换 Provider 架构）
@@ -41,6 +41,12 @@ family-guardian/
 │       │       ├── UploadConfig.kt          # URL 配置（debug 才有测试地址）
 │       │       └── LocationUploader.kt      # 接口抽象
 │       └── ...                             # Gradle 构建文件
+│   └── FamilyGuardMobile/   # 阶段四：React Native App（RN 0.89.1 + TS strict）
+│       ├── App.tsx · src/    # 入口/导航/会话/api 客户端/五个界面/原生桥接封装
+│       └── android/app/src/main/java/com/familyguardmobile/
+│           ├── nativebridge/ # GuardianNativeModule（设备/定位/电量/存储/守护调度）
+│           ├── guard/        # GuardScheduler + GuardWorker（WorkManager 周期守护）
+│           └── location/     # 阶段一定位适配层复制（能力探测，不伪造 SDK）
 ├── server/                  # 后端（阶段三）：Express + TypeScript + MySQL + JWT
 │   ├── src/
 │   │   ├── index.ts         # 入口（路由挂载、统一错误处理、fail-fast 启动）
@@ -254,6 +260,65 @@ server/
 
 ---
 
+## 阶段四：React Native App ✅ 已完成（2026-12-18）
+
+### 技术栈与结构
+
+React Native **0.89.1** + React **19.3** + TypeScript（strict）+ Hermes + new architecture；
+Android 侧 Gradle **9.4.1** / AGP **9** / Kotlin **2.3.21** / compileSdk **37** / WorkManager **2.12.0**。
+
+```
+mobile/FamilyGuardMobile/
+├── App.tsx                    # 入口：极简栈导航 + 冷启动会话恢复
+├── src/
+│   ├── config.ts              # API 基址（__DEV__ → 10.0.2.2:8080）
+│   ├── api/types.ts · client.ts  # 类型 + 统一请求封装（Bearer、{code,message,data}）
+│   ├── session.ts             # 登录会话（token 经原生模块存 SharedPreferences）
+│   ├── nav.ts                 # 手写极简导航（不引 react-navigation）
+│   ├── components/            # ui.tsx 基础控件 · MapPlaceholder 地图占位
+│   ├── native/GuardianNative.ts  # 原生桥接 TS 封装（未链接时降级不崩）
+│   └── screens/               # Auth · Home · Family · View · Guard
+└── android/app/src/main/java/com/familyguardmobile/
+    ├── nativebridge/          # GuardianNativeModule（设备/定位/电量/存储/守护）
+    │   ├── GuardianNativeModule.kt · GuardianPackage.kt
+    │   ├── LocationHelper.kt  # 缓存优先单次定位（15min/≤500m 复用，30s 熔断）
+    │   └── DeviceIdentity.kt  # 本地设备标识（无硬编码密钥）
+    ├── guard/                 # GuardScheduler（唯一周期任务 fg_guard）+ GuardWorker
+    └── location/              # 阶段一定位适配层复制（改包名，能力探测不伪造）
+```
+
+### 功能清单
+
+1. **登录/注册**：调用阶段三后端，token 持久化，冷启动 `/auth/me` 恢复会话；
+2. **家庭管理**：创建家庭、成员增删与三角色展示（写操作由服务端强制校验）；
+3. **守护模式**：绑定本机设备 → 缓存优先定位 → 单条上传（`event_id` 幂等）→ 启动/停止周期守护；
+4. **查看模式**：设备选择、最新位置（地图占位）、电量状态、位置历史、告警列表；
+5. **周期守护**：WorkManager 唯一任务 `fg_guard`（15 分钟下限、网络约束、指数退避 30s 起、UPDATE 策略）；
+6. **原生桥接**：经典 NativeModule 在 RN 0.89 bridgeless 下实测可用（无需 TurboModule 迁移）。
+
+### 测试结果（模拟器 Medium_Phone / android-37.0）
+
+| 项 | 结果 |
+|---|---|
+| `npx tsc --noEmit` | ✅ 0 错误 |
+| `gradlew assembleDebug` | ✅ BUILD SUCCESSFUL（9m20s / 93 tasks） |
+| 注册 → 登录 → 会话恢复 | ✅ 截图 phase4-05 |
+| 创建家庭（创建者=admin） | ✅ `rn_family_1`，截图 phase4-06 |
+| 绑定设备 + 电量读取 | ✅ `local-437a594611e0fc66` / 100%，截图 phase4-07 |
+| 定位：首次主动 / 再次缓存 | ✅ 39.939998,116.430000 ±5m；第二次标注"缓存"（零功耗复用），截图 phase4-09/10 |
+| 上传入库 | ✅ `event_id` 唯一、`recorded_at`≠`received_at`、`is_cached=1`（直接查库核验） |
+| 查看模式回显 | ✅ 9 条历史 + 地图占位 + 状态卡，截图 phase4-26 |
+| 周期守护调度 + Worker 实跑 | ✅ "1 个已调度 · 上次 位置上传成功；状态已上报"，logcat `GuardWorker` 取证 |
+
+### 阶段四遗留问题
+- **高德地图 Key 未申请** → `MapPlaceholder` 诚实占位（不伪造 Key），接入时补 GCJ-02 纠偏并单测；
+- 后台定位权限未声明（与阶段一/二一致，仅前台定位），真机需按产品决策补齐；
+- debug APK 985MB（全 ABI + 符号），发布前需 ABI 拆分与混淆；
+- RN 端守护 Worker **有意不用 Room**（避免 RN 引入 KSP/Schema）：单轮失败靠下一周期自然重试，仍无无限快速重试；
+- 未在真实华为手机上验证（EMUI 后台限制、HMS Location Kit）。
+
+---
+
 ## 待真机验证事项（模拟器无法替代）
 
 1. **真实 GPS 精度与首次定位耗时**（模拟器位置为注入的虚拟坐标）；
@@ -267,5 +332,5 @@ server/
 
 ## 尚未实现（按计划推进）
 
-- React Native 界面、地图 —— **阶段四（下一阶段）**
-- HMS/GMS SDK 真实集成、推送、电子围栏、功耗测试 —— **阶段五**
+- 高德地图真实接入（Key 申请后）—— 阶段四占位已就绪
+- 低电量/失联告警、电子围栏、HMS/GMS SDK 真实集成、推送、功耗实测 —— **阶段五（进行中）**
